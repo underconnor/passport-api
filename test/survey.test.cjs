@@ -10,7 +10,7 @@ Object.assign(process.env,{DATABASE_URL:url.href,NODE_ENV:'production',PASSPORT_
 const {createApp}=require('../dist/app'),{PassportService}=require('../dist/passport.service');
 const {hash,csrf}=require('../dist/security'),{sealStudentId}=require('../dist/school-identity'),{survey}=require('../dist/survey');
 let app,p,db,http;
-const endpoint='/v1/surveys/winter-study',adminEndpoint='/v1/admin/surveys/winter-study';
+const endpoint='/v1/surveys/'+survey.id,adminEndpoint='/v1/admin/surveys/'+survey.id;
 before(async()=>{app=await createApp();p=app.get(PassportService);db=p.db;http=app.getHttpServer();await db.$executeRawUnsafe('TRUNCATE TABLE "Subject", "AuditEvent" RESTART IDENTITY CASCADE');});
 after(async()=>{if(app)await app.close()});
 async function account({role,studentId='20260001',...changes}={}){
@@ -40,6 +40,23 @@ test('anonymous denial, verified identity immutable, CSRF, no duplicates, indivi
  await browser(request(http).put(endpoint),b,true).send({...answer,slots:[],unavailable:true}).expect(200);
  await browser(request(http).get(adminEndpoint),a).expect(403);
  await browser(request(http).get(endpoint),owner).expect(403);
+ const list=(await browser(request(http).get('/v1/admin/surveys'),owner).expect(200)).body;
+ assert.equal(list.surveys.find(f=>f.id===survey.id).responseCount,2);
+ await browser(request(http).get('/v1/admin/surveys'),a).expect(403);
+ await browser(request(http).get('/v1/surveys'),a).expect(404);
+ await browser(request(http).post('/v1/admin/surveys'),viewer,true).send({title:'거절',question:'질문'}).expect(403);
+ const second=(await browser(request(http).post('/v1/admin/surveys'),owner,true).send({title:'별도 설문',question:'모임 가능 시간'}).expect(201)).body.survey;
+ assert.match(second.id,/^[A-Za-z0-9_-]{8}$/);assert.notEqual(second.id,survey.id);
+ assert.equal((await browser(request(http).get('/v1/surveys/'+second.id),a).expect(200)).body.response,null);
+ await browser(request(http).put('/v1/surveys/'+second.id),a,true).send(answer).expect(200);
+ const summary2=(await browser(request(http).get('/v1/admin/surveys/'+second.id),owner).expect(200)).body;assert.equal(summary2.total,1);assert.equal(summary2.windows[0],1);
+ const closed=(await browser(request(http).put('/v1/admin/surveys/'+second.id),owner,true).send({title:'별도 설문',question:'모임 가능 시간',open:false,expectedUpdatedAt:second.updatedAt}).expect(200)).body.survey;
+ assert.equal(closed.open,false);
+ await browser(request(http).put('/v1/surveys/'+second.id),a,true).send(answer).expect(409);
+ await browser(request(http).put('/v1/admin/surveys/'+second.id),owner,true).send({title:'별도 설문',question:'다른 질문',open:true,expectedUpdatedAt:closed.updatedAt}).expect(409);
+ const records=(await browser(request(http).get(adminEndpoint+'/responses'),owner).expect(200)).body.responses;
+ assert.equal(records.length,2);assert.equal(records[0].studentId,'20260001');
+ await browser(request(http).get(adminEndpoint+'/responses'),viewer).expect(403);
  const result=(await browser(request(http).get(adminEndpoint),owner).expect(200)).body;
  assert.equal(result.total,2);assert.equal(result.unavailable,1);assert.equal(result.counts[0],1);assert.equal(result.counts[23],1);assert.equal(result.counts[119],0);
  assert.equal(JSON.stringify(result).includes('20260001'),false);

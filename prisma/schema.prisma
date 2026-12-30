@@ -398,8 +398,19 @@ model DevelopmentMinecraftAccount {
 }
 
 
+model Survey {
+  id String @id
+  title String
+  question String
+  open Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  responses SurveyResponse[]
+}
+
 model SurveyResponse {
   surveyId String
+  survey Survey @relation(fields: [surveyId], references: [id], onDelete: Restrict)
   subjectId String @db.Uuid
   subject Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   membershipStatus String
