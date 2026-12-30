@@ -32,7 +32,7 @@ beforeEach(async()=>{
  const a=await db.subject.create({data:{...data,universityKey:studentKey('99990001',p.config.matchingSecret)}}),b=await db.subject.create({data:{...data,universityKey:studentKey('99990002',p.config.matchingSecret)}});
  const operator=await db.subject.create({data:{...data,universityKey:studentKey('99990003',p.config.matchingSecret)}});
  member=await session(a.id);other=await session(b.id);admin=await session(operator.id,ADMIN);await db.administrator.create({data:{subjectId:operator.id,enabled:true,role:'owner',totpSecret:''}});
- originalVerify=universityAdapter.verify;universityAdapter.verify=async input=>({provider:'ssu-usaint',studentNumber:input.sIdno,name:'Synthetic',department:'Test',academicStatus:'ENROLLED',courseLabel:'학사 / 1학기 재학',parserVersion:'ssu-main-student-v1',verifiedAt:new Date()});
+ originalVerify=universityAdapter.verify;universityAdapter.verify=async input=>({provider:'ssu-usaint',studentNumber:input.sIdno,name:'Synthetic',department:'Test',academicStatus:'ENROLLED',courseLabel:'학사 / 1학기 재학',parserVersion:'ssu-main-student-v2',verifiedAt:new Date()});
 });
 afterEach(async()=>{universityAdapter.verify=originalVerify;await app.close();});
 

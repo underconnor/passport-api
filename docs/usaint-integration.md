@@ -15,7 +15,7 @@ Known academic statuses map to `ENROLLED`, `LEAVE_OF_ABSENCE`, `GRADUATED`, `COM
 
 The entire verification has a 12-second deadline and at most four concurrent requests. Every HTTP response is capped at 2 MiB, decoded as UTF-8, and checked as HTML. Redirects are manual and limited to two per request, exact `https://saint.ssu.ac.kr` origin, and the three reviewed paths above. Cookie domains/paths/expiry are checked by `tough-cookie`. School cookies are isolated per verification and removed afterward. Transport errors are replaced with safe error codes without URLs, raw responses, tokens, or nested causes. The surrounding callback/proxy must also suppress query logging and return no-store/referrer-policy headers.
 
-Dependencies are pinned to `cheerio@1.1.2` (MIT) and `tough-cookie@6.0.0` (BSD-3-Clause); their normal package licenses remain in the installed distribution.
+The parser keeps the same authenticated-portal selectors using parse5 DOM traversal directly. Dependencies are pinned to `parse5@8.1.1` (MIT) and `tough-cookie@6.0.0` (BSD-3-Clause); their normal package licenses remain in the installed distribution.
 
 ## Evidence and limitations, 2026-09-30
 
