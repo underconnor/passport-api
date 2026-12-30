@@ -54,7 +54,7 @@ beforeEach(async()=>{
  await db.$executeRawUnsafe('TRUNCATE TABLE "ConsumedUniversityToken", "UniversityAuthRequest", "Administrator", "AuditEvent", "PolicyEvent", "LinkSession", "WebSession", "MinecraftIdentity", "Subject", "RosterMembership", "RosterSnapshot" RESTART IDENTITY CASCADE');
  verifyCalls=0;
  // This stub is installed only in this test process; no real school or member data is used.
- universityAdapter.verify=async input=>{verifyCalls++;return{provider:'ssu-usaint',studentNumber:input.sIdno,name:`Synthetic ${input.sIdno.slice(-2)}`,department:'Test department',academicStatus:'ENROLLED',courseLabel:'학사 / 1학기 재학',parserVersion:'ssu-main-student-v1',verifiedAt:new Date()};};
+ universityAdapter.verify=async input=>{verifyCalls++;return{provider:'ssu-usaint',studentNumber:input.sIdno,name:`Synthetic ${input.sIdno.slice(-2)}`,department:'Test department',academicStatus:'ENROLLED',courseLabel:'학사 / 1학기 재학',parserVersion:'ssu-main-student-v2',verifiedAt:new Date()};};
  await applyRosterSnapshot(db,{entries:rosterRows(),sourceKey:'c'.repeat(64),fetchedAt:new Date()},rosterOptions);
  app=await createApp();service=app.get(PassportService);http=app.getHttpServer();
 });

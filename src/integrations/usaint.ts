@@ -1,4 +1,4 @@
-import { load } from 'cheerio';
+import { parse as parseHtml, type DefaultTreeAdapterTypes } from 'parse5';
 import { CookieJar } from 'tough-cookie';
 
 const SCHOOL_ORIGIN = 'https://saint.ssu.ac.kr';
@@ -8,7 +8,7 @@ const STUDENT_URL = `${SCHOOL_ORIGIN}/webSSUMain/main_student.jsp`;
 const LOGIN_URL = 'https://smartid.ssu.ac.kr/Symtra_sso/smln.asp';
 const ALLOWED_PATHS = new Set(['/irj/portal', '/webSSO/sso.jsp', '/webSSUMain/main_student.jsp']);
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
-export const USAINT_PARSER_VERSION = 'ssu-main-student-v1';
+export const USAINT_PARSER_VERSION = 'ssu-main-student-v2';
 
 export type AcademicStatus = 'ENROLLED' | 'LEAVE_OF_ABSENCE' | 'GRADUATED' | 'COMPLETED' | 'WITHDRAWN' | 'UNKNOWN';
 export interface UniversityIdentity {
@@ -77,27 +77,39 @@ function academicStatus(label: string): AcademicStatus {
   }
 }
 
+type HtmlNode = DefaultTreeAdapterTypes.Node;
+type HtmlElement = DefaultTreeAdapterTypes.Element;
+const ignoredTags=new Set(['script','style','template','noscript']);
+function isElement(node:HtmlNode):node is HtmlElement{return 'tagName' in node;}
+function descendants(root:HtmlNode):HtmlNode[]{
+  const result:HtmlNode[]=[],stack:HtmlNode[]='childNodes' in root?[...root.childNodes].reverse():[];
+  while(stack.length){const node=stack.pop()!;if(isElement(node)&&ignoredTags.has(node.tagName))continue;result.push(node);if('childNodes' in node)for(let i=node.childNodes.length-1;i>=0;i--)stack.push(node.childNodes[i]!);}
+  return result;
+}
+function elements(root:HtmlNode,predicate:(e:HtmlElement)=>boolean){return descendants(root).filter((n):n is HtmlElement=>isElement(n)&&predicate(n));}
+function hasClass(node:HtmlElement,name:string){return (node.attrs.find(a=>a.name==='class')?.value??'').split(/[\t\n\f\r ]+/).includes(name);}
+function textOf(node:HtmlNode){return descendants(node).filter((n):n is DefaultTreeAdapterTypes.TextNode=>n.nodeName==='#text').map(n=>n.value).join('');}
+
 /** Parse only the authenticated portal's summary; never substitute the callback's asserted ID. */
 export function parseStudentPortal(html: string, expectedStudentNumber: string, verifiedAt = new Date()): UniversityIdentity {
   if (typeof html !== 'string' || Buffer.byteLength(html, 'utf8') > MAX_RESPONSE_BYTES || !/^\d{8,10}$/.test(expectedStudentNumber)) throw new UniversityVerificationError('parser_changed');
-  const $ = load(html);
-  $('script, style, template, noscript').remove();
-  const nameBoxes = $('.main_box09');
-  const infoBoxes = $('.main_box09_con');
-  if (nameBoxes.length !== 1 || infoBoxes.length !== 1) throw new UniversityVerificationError('parser_changed');
-  const nameNode = nameBoxes.first().find('span').first();
-  if (!nameNode.length) throw new UniversityVerificationError('parser_changed');
-  const name = universityName(nameNode.text());
-  const values = new Map<string, string>();
-  const wanted = new Set(['학번', '소속', '과정/학기']);
-  for (const item of infoBoxes.first().find('li').toArray()) {
-    const labels = $(item).find('dt');
-    if (labels.length !== 1) throw new UniversityVerificationError('parser_changed');
-    const key = normalize(labels.text());
-    if (!wanted.has(key)) continue;
-    const cells = $(item).find('strong');
-    if (cells.length !== 1 || values.has(key)) throw new UniversityVerificationError('parser_changed');
-    values.set(key, checkedText(cells.text(), key === '학번' ? 10 : 120));
+  const document = parseHtml(html);
+  const nameBoxes=elements(document,e=>hasClass(e,'main_box09'));
+  const infoBoxes=elements(document,e=>hasClass(e,'main_box09_con'));
+  if(nameBoxes.length!==1||infoBoxes.length!==1)throw new UniversityVerificationError('parser_changed');
+  const nameNode=elements(nameBoxes[0]!,e=>e.tagName==='span')[0];
+  if(!nameNode)throw new UniversityVerificationError('parser_changed');
+  const name=universityName(textOf(nameNode));
+  const values=new Map<string,string>();
+  const wanted=new Set(['학번','소속','과정/학기']);
+  for(const item of elements(infoBoxes[0]!,e=>e.tagName==='li')){
+    const labels=elements(item,e=>e.tagName==='dt');
+    if(labels.length!==1)throw new UniversityVerificationError('parser_changed');
+    const key=normalize(textOf(labels[0]!));
+    if(!wanted.has(key))continue;
+    const cells=elements(item,e=>e.tagName==='strong');
+    if(cells.length!==1||values.has(key))throw new UniversityVerificationError('parser_changed');
+    values.set(key,checkedText(textOf(cells[0]!),key==='학번'?10:120));
   }
   const studentNumber = values.get('학번');
   const department = values.get('소속');

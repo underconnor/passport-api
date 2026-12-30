@@ -38,8 +38,13 @@ test('login URL embeds only the configured HTTPS callback and path nonce', () =>
 test('portal parser reads the school-rendered identifier and minimum identity fields', () => {
   const verifiedAt = new Date('2026-09-30T00:00:00Z');
   const identity = parseStudentPortal(fixture({ extra: '<li><dt>이메일</dt><dd><strong>not-collected@example.invalid</strong></dd></li>' }), callback.sIdno, verifiedAt);
-  assert.deepEqual(identity, { provider: 'ssu-usaint', studentNumber: callback.sIdno, name: '파서검증', department: '소프트웨어학부', academicStatus: 'ENROLLED', courseLabel: '학사과정 재학', parserVersion: 'ssu-main-student-v1', verifiedAt });
+  assert.deepEqual(identity, { provider: 'ssu-usaint', studentNumber: callback.sIdno, name: '파서검증', department: '소프트웨어학부', academicStatus: 'ENROLLED', courseLabel: '학사과정 재학', parserVersion: 'ssu-main-student-v2', verifiedAt });
   assert.ok(!JSON.stringify(identity).includes('not-collected'));
+});
+test('direct HTML traversal decodes entities and excludes non-rendered script/style/template/noscript data', () => {
+  const html=fixture({name:'김<em>학생</em>님',department:'AI&amp;SW',extra:'<li><dt>이메일</dt><dd><strong>ignored</strong></dd></li>'}).replace('</body>','<template><div class="main_box09"><span>가짜님</span></div></template><noscript><div class="main_box09">가짜</div></noscript><script>const ignored = "<div class=main_box09>";</script></body>');
+  const result=parseStudentPortal(html,callback.sIdno);
+  assert.equal(result.name,'김학생');assert.equal(result.department,'AI&SW');
 });
 test('student names remove only known anchored honorific and welcome suffixes',()=>{
  for(const name of ['김학생님','김학생님 환영합니다.','김학생님 환영합니다','김학생님환영합니다!','김학생님 환영합니다。','  김학생님\n 환영합니다.  '])assert.equal(parseStudentPortal(fixture({name}),callback.sIdno).name,'김학생');

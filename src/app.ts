@@ -18,6 +18,7 @@ import { collectActivity, statistics } from './activity';
 import { previewStatisticsReset, resetStatistics } from './statistics-controls';
 import { statisticsQuerySchema, adminStatisticsQuerySchema, statisticsExportSchema, statisticsResetSchema, statisticsResetScopeSchema } from './security';
 import { exportStatistics } from './statistics-export';
+import { getStudySurvey, saveStudySurvey, adminStudySurvey, exportStudySurvey, surveyResponseSchema, surveyIdSchema, listStudySurveys, createStudySurvey, updateStudySurvey, surveyDefinitionSchema, surveyUpdateSchema, individualStudyResponses } from './survey';
 import { adminObservability, observedOperation } from './observability';
 import { getManual, adminManual, updateManual, manualSettingsSchema } from './manual';
 import { RosterSyncError } from './membership-sync';
@@ -49,6 +50,14 @@ class PassportController {
     }
   }
   @Post('v1/auth/logout') @HttpCode(204) logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) { return this.passport.logout(req, res); }
+  @Get('v1/surveys/:id') studySurvey(@Req() req: Request, @Param('id') id: string) { return getStudySurvey(this.passport, req, parse(surveyIdSchema,id)); }
+  @Put('v1/surveys/:id') submitStudySurvey(@Req() req: Request, @Param('id') id: string, @Body() body: unknown) { return saveStudySurvey(this.passport, req, parse(surveyIdSchema,id), parse(surveyResponseSchema, body)); }
+  @Get('v1/admin/surveys') surveyList(@Req() req: Request) { return listStudySurveys(this.passport, req); }
+  @Post('v1/admin/surveys') surveyCreate(@Req() req: Request, @Body() body: unknown) { return createStudySurvey(this.passport, req, parse(surveyDefinitionSchema,body)); }
+  @Get('v1/admin/surveys/:id') studySurveyAdmin(@Req() req: Request, @Param('id') id: string) { return adminStudySurvey(this.passport, req, parse(surveyIdSchema,id)); }
+  @Put('v1/admin/surveys/:id') surveyUpdate(@Req() req: Request, @Param('id') id: string, @Body() body: unknown) { return updateStudySurvey(this.passport, req, parse(surveyIdSchema,id), parse(surveyUpdateSchema,body)); }
+  @Get('v1/admin/surveys/:id/responses') surveyResponses(@Req() req: Request, @Param('id') id: string) { return individualStudyResponses(this.passport, req, parse(surveyIdSchema,id)); }
+  @Post('v1/admin/surveys/:id/export') @HttpCode(200) async studySurveyExport(@Req() req: Request, @Param('id') id: string, @Res() res: Response, @Body() body: unknown) { parse(emptyMutationSchema, body); const result = await exportStudySurvey(this.passport, req, parse(surveyIdSchema,id)); res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); res.setHeader('Content-Disposition', 'attachment; filename="survey.xlsx"'); res.setHeader('Cache-Control', 'private, no-store'); res.send(result); }
   @Get('v1/me') me(@Req() req: Request) { return this.passport.me(req); }
   @Get('v1/me/minecraft-skin') mySkin(@Req() req: Request) { return this.passport.myMinecraftSkin(req); }
   @Get('v1/me/servers') servers(@Req() req: Request) { return this.passport.myServers(req); }
