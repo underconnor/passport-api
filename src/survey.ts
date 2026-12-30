@@ -61,7 +61,9 @@ export async function saveStudySurvey(p: PassportService, req: Request,id:string
     if(!form.open)throw new ConflictException({code:'survey_closed'});
     const key = { surveyId: id, subjectId: current.subject.id };
     const data = { slots: [...input.slots].sort((a,b) => a-b), unavailable: input.unavailable, membershipStatus: person.membershipStatus, consentVersion: survey.consentVersion };
-    const result = await tx.surveyResponse.upsert({ where: { surveyId_subjectId: key }, create: { ...key, ...data }, update: data, select: { slots: true, unavailable: true, updatedAt: true } });
+    const inserted = await tx.surveyResponse.createMany({ data: [{ ...key, ...data }], skipDuplicates: true });
+    if (inserted.count !== 1) throw new ConflictException({code:'survey_already_submitted'});
+    const result = await tx.surveyResponse.findUniqueOrThrow({ where: { surveyId_subjectId: key }, select: { slots: true, unavailable: true, updatedAt: true } });
     return { response: result };
   });
 }

@@ -34,7 +34,9 @@ test('anonymous denial, verified identity immutable, CSRF, no duplicates, indivi
  await browser(request(http).put(endpoint),a,true).send({...answer,studentId:'99999999'}).expect(400);
  await browser(request(http).put(endpoint),a,true).send({...answer,slots:[120]}).expect(400);
  await browser(request(http).put(endpoint),a,true).send(answer).expect(200);
- await browser(request(http).put(endpoint),a,true).send({...answer,slots:[0,23]}).expect(200);
+ const duplicate=await browser(request(http).put(endpoint),a,true).send({...answer,slots:[0,23]}).expect(409);
+ assert.equal(duplicate.body.code,'survey_already_submitted');
+ assert.deepEqual((await browser(request(http).get(endpoint),a).expect(200)).body.response.slots,[0,1,119]);
  assert.equal(await db.surveyResponse.count(),1);
  assert.equal((await browser(request(http).get(endpoint),b).expect(200)).body.response,null);
  await browser(request(http).put(endpoint),b,true).send({...answer,slots:[],unavailable:true}).expect(200);
@@ -48,7 +50,8 @@ test('anonymous denial, verified identity immutable, CSRF, no duplicates, indivi
  const second=(await browser(request(http).post('/v1/admin/surveys'),owner,true).send({title:'별도 설문',question:'모임 가능 시간'}).expect(201)).body.survey;
  assert.match(second.id,/^[A-Za-z0-9_-]{8}$/);assert.notEqual(second.id,initialId);
  assert.equal((await browser(request(http).get('/v1/surveys/'+second.id),a).expect(200)).body.response,null);
- await browser(request(http).put('/v1/surveys/'+second.id),a,true).send(answer).expect(200);
+ const retries=await Promise.all([browser(request(http).put('/v1/surveys/'+second.id),a,true).send(answer),browser(request(http).put('/v1/surveys/'+second.id),a,true).send(answer)]);
+ assert.deepEqual(retries.map(r=>r.status).sort(),[200,409]);
  const summary2=(await browser(request(http).get('/v1/admin/surveys/'+second.id),owner).expect(200)).body;assert.equal(summary2.total,1);assert.equal(summary2.windows[0],1);
  const closed=(await browser(request(http).put('/v1/admin/surveys/'+second.id),owner,true).send({title:'별도 설문',question:'모임 가능 시간',open:false,expectedUpdatedAt:second.updatedAt}).expect(200)).body.survey;
  assert.equal(closed.open,false);
@@ -58,7 +61,7 @@ test('anonymous denial, verified identity immutable, CSRF, no duplicates, indivi
  assert.equal(records.length,2);assert.equal(records[0].studentId,'20260001');
  await browser(request(http).get(adminEndpoint+'/responses'),viewer).expect(403);
  const result=(await browser(request(http).get(adminEndpoint),owner).expect(200)).body;
- assert.equal(result.total,2);assert.equal(result.unavailable,1);assert.equal(result.counts[0],1);assert.equal(result.counts[23],1);assert.equal(result.counts[119],0);
+ assert.equal(result.total,2);assert.equal(result.unavailable,1);assert.equal(result.counts[0],1);assert.equal(result.counts[23],0);assert.equal(result.counts[119],1);
  assert.equal(JSON.stringify(result).includes('20260001'),false);
  await browser(request(http).post(adminEndpoint+'/export'),viewer,true).send({}).expect(403);
  await browser(request(http).post(adminEndpoint+'/export'),owner).send({}).expect(403);
