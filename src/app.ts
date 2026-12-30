@@ -18,6 +18,7 @@ import { collectActivity, statistics } from './activity';
 import { previewStatisticsReset, resetStatistics } from './statistics-controls';
 import { statisticsQuerySchema, adminStatisticsQuerySchema, statisticsExportSchema, statisticsResetSchema, statisticsResetScopeSchema } from './security';
 import { exportStatistics } from './statistics-export';
+import { getStudySurvey, saveStudySurvey, adminStudySurvey, exportStudySurvey, surveyResponseSchema } from './survey';
 import { adminObservability, observedOperation } from './observability';
 import { getManual, adminManual, updateManual, manualSettingsSchema } from './manual';
 import { RosterSyncError } from './membership-sync';
@@ -49,6 +50,10 @@ class PassportController {
     }
   }
   @Post('v1/auth/logout') @HttpCode(204) logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) { return this.passport.logout(req, res); }
+  @Get('v1/surveys/winter-study') studySurvey(@Req() req: Request) { return getStudySurvey(this.passport, req); }
+  @Put('v1/surveys/winter-study') submitStudySurvey(@Req() req: Request, @Body() body: unknown) { return saveStudySurvey(this.passport, req, parse(surveyResponseSchema, body)); }
+  @Get('v1/admin/surveys/winter-study') studySurveyAdmin(@Req() req: Request) { return adminStudySurvey(this.passport, req); }
+  @Post('v1/admin/surveys/winter-study/export') @HttpCode(200) async studySurveyExport(@Req() req: Request, @Res() res: Response, @Body() body: unknown) { parse(emptyMutationSchema, body); const result = await exportStudySurvey(this.passport, req); res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); res.setHeader('Content-Disposition', 'attachment; filename="winter-study.xlsx"'); res.setHeader('Cache-Control', 'private, no-store'); res.send(result); }
   @Get('v1/me') me(@Req() req: Request) { return this.passport.me(req); }
   @Get('v1/me/minecraft-skin') mySkin(@Req() req: Request) { return this.passport.myMinecraftSkin(req); }
   @Get('v1/me/servers') servers(@Req() req: Request) { return this.passport.myServers(req); }

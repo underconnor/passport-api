@@ -1,0 +1,55 @@
+const {test,before,after}=require('node:test');
+const assert=require('node:assert/strict');
+const {randomUUID,randomBytes}=require('node:crypto');
+const request=require('supertest');
+const {unzipSync,strFromU8}=require('fflate');
+const raw=process.env.TEST_DATABASE_URL;
+if(!raw||!new URL(raw).pathname.endsWith('_test'))throw new Error('Dedicated _test database required');
+const url=new URL(raw);url.searchParams.set('schema','survey_test');
+Object.assign(process.env,{DATABASE_URL:url.href,NODE_ENV:'production',PASSPORT_AUTH_MODE:'university',WEB_ORIGIN:'https://portal.example.test',ADMIN_ORIGIN:'https://admin.example.test',API_SERVICE_TOKEN:'survey-service-'.repeat(4),SESSION_SECRET:'survey-session-'.repeat(4),ROSTER_MATCHING_SECRET:'survey-roster-'.repeat(4),DATA_ENCRYPTION_KEY:'ab'.repeat(32),ADMIN_MFA_REQUIRED:'false',SHEETS_SYNC_ENABLED:'false'});
+const {createApp}=require('../dist/app'),{PassportService}=require('../dist/passport.service');
+const {hash,csrf}=require('../dist/security'),{sealStudentId}=require('../dist/school-identity'),{survey}=require('../dist/survey');
+let app,p,db,http;
+const endpoint='/v1/surveys/winter-study',adminEndpoint='/v1/admin/surveys/winter-study';
+before(async()=>{app=await createApp();p=app.get(PassportService);db=p.db;http=app.getHttpServer();await db.$executeRawUnsafe('TRUNCATE TABLE "Subject", "AuditEvent" RESTART IDENTITY CASCADE');});
+after(async()=>{if(app)await app.close()});
+async function account({role,studentId='20260001',...changes}={}){
+ const universityKey=randomUUID();
+ const subject=await db.subject.create({data:{universityKey,displayName:'합성검증',identityProvider:'usaint',universityVerifiedAt:new Date(),universityVerifiedUntil:new Date(Date.now()+3600000),universityExpiryPolicyVersion:1,verifiedUntil:new Date(Date.now()+3600000),membershipStatus:'active',studentIdCiphertext:studentId?sealStudentId(studentId,universityKey,p.config.encryptionKey):null,...changes}});
+ if(role)await db.administrator.create({data:{subjectId:subject.id,enabled:true,role,totpSecret:''}});
+ const token=randomBytes(32).toString('base64url'),host=role?'admin.example.test':'portal.example.test';
+ await db.webSession.create({data:{subjectId:subject.id,tokenHash:hash(token),audienceHost:host,expiresAt:new Date(Date.now()+3600000)}});
+ return {subject,host,cookie:`__Host-passport_${role?'admin':'portal'}_session=${token}`,csrf:csrf(p.config.sessionSecret,token)};
+}
+function browser(r,u,mutation=false){r=r.set('Host',u.host).set('Cookie',u.cookie);return mutation?r.set('Origin','https://'+u.host).set('X-CSRF-Token',u.csrf):r}
+const answer={slots:[0,1,119],unavailable:false,consentAccepted:true,consentVersion:survey.consentVersion};
+test('anonymous denial, verified identity immutable, CSRF, no duplicates, individual isolation, admin authorization and valid XLSX',async()=>{
+ await request(http).get(endpoint).set('Host','portal.example.test').expect(401);
+ const a=await account(),b=await account({studentId:'20260002',membershipStatus:'inactive'}),missing=await account({studentId:null});
+ const owner=await account({role:'owner'}),viewer=await account({role:'viewer'});
+ const view=await browser(request(http).get(endpoint),a).expect(200);
+ assert.equal(view.body.identity.studentId,'20260001');assert.equal(view.body.identity.membershipStatus,'active');assert.equal(view.body.response,null);
+ await browser(request(http).get(endpoint),missing).expect(403);
+ await browser(request(http).put(endpoint),a).send(answer).expect(403);
+ await browser(request(http).put(endpoint),a,true).send({...answer,studentId:'99999999'}).expect(400);
+ await browser(request(http).put(endpoint),a,true).send({...answer,slots:[120]}).expect(400);
+ await browser(request(http).put(endpoint),a,true).send(answer).expect(200);
+ await browser(request(http).put(endpoint),a,true).send({...answer,slots:[0,23]}).expect(200);
+ assert.equal(await db.surveyResponse.count(),1);
+ assert.equal((await browser(request(http).get(endpoint),b).expect(200)).body.response,null);
+ await browser(request(http).put(endpoint),b,true).send({...answer,slots:[],unavailable:true}).expect(200);
+ await browser(request(http).get(adminEndpoint),a).expect(403);
+ await browser(request(http).get(endpoint),owner).expect(403);
+ const result=(await browser(request(http).get(adminEndpoint),owner).expect(200)).body;
+ assert.equal(result.total,2);assert.equal(result.unavailable,1);assert.equal(result.counts[0],1);assert.equal(result.counts[23],1);assert.equal(result.counts[119],0);
+ assert.equal(JSON.stringify(result).includes('20260001'),false);
+ await browser(request(http).post(adminEndpoint+'/export'),viewer,true).send({}).expect(403);
+ await browser(request(http).post(adminEndpoint+'/export'),owner).send({}).expect(403);
+ const xlsx=await browser(request(http).post(adminEndpoint+'/export'),owner,true).send({}).buffer(true).parse((res,cb)=>{let chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>cb(null,Buffer.concat(chunks)))}).expect(200);
+ const files=unzipSync(xlsx.body),sheet=strFromU8(files['xl/worksheets/sheet1.xml']);
+ assert.match(sheet,/20260001/);assert.match(sheet,/20260002/);assert.match(sheet,/비회원/);assert.match(sheet,/22:30–23:00/);
+ assert.equal(await db.auditEvent.count({where:{action:'admin.survey_export'}}),1);
+ await db.subject.update({where:{id:a.subject.id},data:{universityVerifiedUntil:new Date(0)}});
+ await browser(request(http).get(endpoint),a).expect(403);
+ await browser(request(http).put(endpoint),a,true).send(answer).expect(403);
+});

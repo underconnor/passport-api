@@ -30,6 +30,7 @@ model Subject {
   discordUpdatedAt DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  surveyResponses SurveyResponse[]
   sessions WebSession[]
   minecraft MinecraftIdentity?
   developmentAccount DevelopmentMinecraftAccount?
@@ -394,4 +395,18 @@ model DevelopmentMinecraftAccount {
   revision Int @default(1)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+
+model SurveyResponse {
+  surveyId String
+  subjectId String @db.Uuid
+  subject Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  membershipStatus String
+  slots Int[]
+  unavailable Boolean
+  consentVersion String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@id([surveyId, subjectId])
 }
