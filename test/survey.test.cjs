@@ -10,8 +10,8 @@ Object.assign(process.env,{DATABASE_URL:url.href,NODE_ENV:'production',PASSPORT_
 const {createApp}=require('../dist/app'),{PassportService}=require('../dist/passport.service');
 const {hash,csrf}=require('../dist/security'),{sealStudentId}=require('../dist/school-identity'),{survey}=require('../dist/survey');
 let app,p,db,http;
-const endpoint='/v1/surveys/'+survey.id,adminEndpoint='/v1/admin/surveys/'+survey.id;
-before(async()=>{app=await createApp();p=app.get(PassportService);db=p.db;http=app.getHttpServer();await db.$executeRawUnsafe('TRUNCATE TABLE "Subject", "AuditEvent" RESTART IDENTITY CASCADE');});
+let endpoint,adminEndpoint,initialId;
+before(async()=>{app=await createApp();p=app.get(PassportService);db=p.db;http=app.getHttpServer();await db.$executeRawUnsafe('TRUNCATE TABLE "Subject", "AuditEvent" RESTART IDENTITY CASCADE');const initial=await db.survey.findFirstOrThrow({where:{title:'겨울방학 스터디 모집'}});initialId=initial.id;await db.survey.deleteMany({where:{id:{not:initialId}}});endpoint='/v1/surveys/'+initialId;adminEndpoint='/v1/admin/surveys/'+initialId;});
 after(async()=>{if(app)await app.close()});
 async function account({role,studentId='20260001',...changes}={}){
  const universityKey=randomUUID();
@@ -41,12 +41,12 @@ test('anonymous denial, verified identity immutable, CSRF, no duplicates, indivi
  await browser(request(http).get(adminEndpoint),a).expect(403);
  await browser(request(http).get(endpoint),owner).expect(403);
  const list=(await browser(request(http).get('/v1/admin/surveys'),owner).expect(200)).body;
- assert.equal(list.surveys.find(f=>f.id===survey.id).responseCount,2);
+ assert.equal(list.surveys.find(f=>f.id===initialId).responseCount,2);
  await browser(request(http).get('/v1/admin/surveys'),a).expect(403);
  await browser(request(http).get('/v1/surveys'),a).expect(404);
  await browser(request(http).post('/v1/admin/surveys'),viewer,true).send({title:'거절',question:'질문'}).expect(403);
  const second=(await browser(request(http).post('/v1/admin/surveys'),owner,true).send({title:'별도 설문',question:'모임 가능 시간'}).expect(201)).body.survey;
- assert.match(second.id,/^[A-Za-z0-9_-]{8}$/);assert.notEqual(second.id,survey.id);
+ assert.match(second.id,/^[A-Za-z0-9_-]{8}$/);assert.notEqual(second.id,initialId);
  assert.equal((await browser(request(http).get('/v1/surveys/'+second.id),a).expect(200)).body.response,null);
  await browser(request(http).put('/v1/surveys/'+second.id),a,true).send(answer).expect(200);
  const summary2=(await browser(request(http).get('/v1/admin/surveys/'+second.id),owner).expect(200)).body;assert.equal(summary2.total,1);assert.equal(summary2.windows[0],1);

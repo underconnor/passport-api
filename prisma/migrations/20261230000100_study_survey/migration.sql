@@ -8,7 +8,7 @@ CREATE TABLE "Survey" (
   CONSTRAINT "Survey_pkey" PRIMARY KEY ("id")
 );
 INSERT INTO "Survey" ("id","title","question","updatedAt")
-VALUES ('w26g7m4Q','겨울방학 스터디 모집','주간 디스코드 모임 참여가능시간',CURRENT_TIMESTAMP);
+VALUES (translate(encode(substring(uuid_send(gen_random_uuid()) from 1 for 6),'base64'),'+/','-_'),'겨울방학 스터디 모집','주간 디스코드 모임 참여가능시간',CURRENT_TIMESTAMP);
 
 CREATE TABLE "SurveyResponse" (
   "surveyId" TEXT NOT NULL,

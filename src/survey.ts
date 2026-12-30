@@ -11,7 +11,7 @@ import { verifiedStudentId } from './school-identity';
 import { hash } from './security';
 import { statisticsWorkbook, withStatisticsExportSlot } from './statistics-export';
 
-export const survey = { id: 'w26g7m4Q', title: '겨울방학 스터디 모집', question: '주간 디스코드 모임 참여가능시간', timezone: 'Asia/Seoul', days: ['월', '화', '수', '목', '금'], startHour: 11, slotsPerDay: 24, slotMinutes: 30, consentVersion: '2026-12-30.1' };
+export const survey = { title: '겨울방학 스터디 모집', question: '주간 디스코드 모임 참여가능시간', timezone: 'Asia/Seoul', days: ['월', '화', '수', '목', '금'], startHour: 11, slotsPerDay: 24, slotMinutes: 30, consentVersion: '2026-12-30.1' };
 export const surveyIdSchema=z.string().regex(/^[A-Za-z0-9_-]{8}$/);
 export const surveyResponseSchema = z.object({ slots: z.array(z.number().int().min(0).max(119)).max(120), unavailable: z.boolean(), consentAccepted: z.literal(true), consentVersion: z.literal(survey.consentVersion) }).strict().refine(v => new Set(v.slots).size === v.slots.length && (v.unavailable ? v.slots.length === 0 : v.slots.length > 0));
 export const surveyDefinitionSchema=z.object({title:z.string().trim().min(1).max(100),question:z.string().trim().min(1).max(120)}).strict();
