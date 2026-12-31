@@ -69,3 +69,20 @@ test('explicit legacy shutdown closes old game and Discord secrets without disab
  await keyed(request(http).get('/v2/discord/config'),p.config.discord.serviceToken).expect(401);
  await keyed(request(http).get('/v1/minecraft/events?after=0'),token).expect(200);
 });
+
+
+test('unlimited key is explicit, scope-bound, visible as null, individually revocable',async()=>{
+ const {credential,token}=(await issue({expiresAt:null})).body;assert.equal(credential.expiresAt,null);
+ await keyed(request(http).get('/v1/minecraft/events?after=0'),token).expect(200);
+ await keyed(request(http).get('/v2/discord/config'),token).expect(403);
+ const list=(await browser(request(http).get('/v1/admin/service-credentials')).expect(200)).body;assert.equal(list.credentials[0].expiresAt,null);
+ const audit=await db.auditEvent.findFirst({where:{action:'admin.service_credential_created'}});assert.equal(audit.details.expiresAt,null);
+ await browser(request(http).delete('/v1/admin/service-credentials/'+credential.id),owner,true).expect(200);
+ await keyed(request(http).get('/v1/minecraft/events?after=0'),token).expect(401);
+});
+test('unlimited keys count toward cap, revoked keys do not, invalid finite expiry rejected',async()=>{
+ await issue({expiresAt:new Date(Date.now()+367*86400000).toISOString()},owner,403);
+ await issue({expiresAt:'invalid'},owner,400);
+ await db.serviceCredential.createMany({data:Array.from({length:100},(_,i)=>({serviceId:'synthetic-'+i,audience:'minecraft',scopes:['game:policy'],serverIds:['lobby'],tokenHash:hash(randomUUID()),expiresAt:null}))});
+ await issue({expiresAt:null},owner,409);const row=await db.serviceCredential.findFirst();await db.serviceCredential.update({where:{id:row.id},data:{revokedAt:new Date()}});await issue({expiresAt:null});
+});

@@ -379,7 +379,7 @@ model ServiceCredential {
   tokenHash String @unique
   scopes String[]
   serverIds String[]
-  expiresAt DateTime
+  expiresAt DateTime?
   revokedAt DateTime?
   createdAt DateTime @default(now())
   @@index([serviceId, createdAt])
