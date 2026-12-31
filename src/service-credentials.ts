@@ -18,7 +18,7 @@ export const credentialSchema = z.object({
   audience: z.enum(['minecraft', 'discord']),
   scopes: z.array(z.enum(credentialScopes)).min(1).max(credentialScopes.length).refine(v => new Set(v).size === v.length),
   serverIds: z.array(z.union([serverIdSchema, z.literal('*')])).max(64).refine(v => new Set(v).size === v.length && (!v.includes('*') || v.length === 1)),
-  expiresAt: z.string().datetime({ offset: true }),
+  expiresAt: z.string().datetime({ offset: true }).nullable(),
 }).strict().superRefine((v, c) => {
   if (v.scopes.some(s => v.audience === 'minecraft' ? !s.startsWith('game:') : !s.startsWith('discord:')))
     c.addIssue({ code: 'custom', message: 'Audience and scopes must match' });
@@ -62,7 +62,7 @@ export async function authorizeServiceCredential(p: PassportService, req: Reques
   const token = bearer.slice(7), match = /^psk_([0-9a-f-]{36})\.([A-Za-z0-9_-]{43})$/.exec(token);
   if (!match || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(match[1]!)) throw new UnauthorizedException({ code: 'service_unauthorized' });
   const row = await p.db.serviceCredential.findUnique({ where: { id: match[1]! } });
-  if (!row || row.revokedAt || row.expiresAt <= new Date() || !equal(row.tokenHash, hash(token))) throw new UnauthorizedException({ code: 'service_unauthorized' });
+  if (!row || row.revokedAt || (row.expiresAt !== null && row.expiresAt <= new Date()) || !equal(row.tokenHash, hash(token))) throw new UnauthorizedException({ code: 'service_unauthorized' });
   const required = permission(req);
   if (!required || row.audience !== required.audience || !row.scopes.includes(required.scope)) throw new ForbiddenException({ code: 'service_scope_denied' });
   if (required.serverIds && (required.serverIds.some(id => typeof id !== 'string' || !serverIdSchema.safeParse(id).success || (!row.serverIds.includes('*') && !row.serverIds.includes(id))) ||
@@ -77,7 +77,7 @@ export function hasServiceCredential(req: Request, audience: 'minecraft' | 'disc
 
 function publicCredential(row: ServiceCredential) {
   return { id: row.id, serviceId: row.serviceId, audience: row.audience, scopes: row.scopes,
-    serverIds: row.serverIds, expiresAt: row.expiresAt.toISOString(), revokedAt: row.revokedAt?.toISOString() ?? null, createdAt: row.createdAt.toISOString() };
+    serverIds: row.serverIds, expiresAt: row.expiresAt?.toISOString() ?? null, revokedAt: row.revokedAt?.toISOString() ?? null, createdAt: row.createdAt.toISOString() };
 }
 
 export async function listCredentials(p: PassportService, req: Request) {
@@ -88,16 +88,16 @@ export async function listCredentials(p: PassportService, req: Request) {
 
 export async function createCredential(p: PassportService, req: Request, input: z.infer<typeof credentialSchema>) {
   const actor = await adminContext(p, req, true, 'manageOperators');
-  const expiresAt = new Date(input.expiresAt), now = Date.now();
-  if (expiresAt.getTime() < now + 60_000 || expiresAt.getTime() > now + 366 * 86400_000) throw new ForbiddenException({ code: 'credential_expiry_invalid' });
+  const expiresAt = input.expiresAt === null ? null : new Date(input.expiresAt), now = Date.now();
+  if (expiresAt !== null && (expiresAt.getTime() < now + 60_000 || expiresAt.getTime() > now + 366 * 86400_000)) throw new ForbiddenException({ code: 'credential_expiry_invalid' });
   const id = randomUUID(), token = `psk_${id}.${opaqueToken()}`;
   return policyTransaction(p.db, async tx => {
     await requireAdminTransaction(p, tx, actor, 'manageOperators');
-    if (await tx.serviceCredential.count({ where: { revokedAt: null, expiresAt: { gt: new Date() } } }) >= 100) throw new ConflictException({ code: 'credential_limit' });
+    if (await tx.serviceCredential.count({ where: { revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] } }) >= 100) throw new ConflictException({ code: 'credential_limit' });
     if (!input.serverIds.includes('*') && input.serverIds.length !== await tx.serverRecord.count({ where: { id: { in: input.serverIds } } })) throw new NotFoundException({ code: 'server_not_found' });
     const row = await tx.serviceCredential.create({ data: { ...input, id, tokenHash: hash(token), expiresAt } });
     await tx.auditEvent.create({ data: { action: 'admin.service_credential_created', actorSubjectId: actor.session.subjectId, objectId: id,
-      details: { serviceId: row.serviceId, audience: row.audience, scopes: row.scopes, serverIds: row.serverIds, expiresAt: row.expiresAt.toISOString() } } });
+      details: { serviceId: row.serviceId, audience: row.audience, scopes: row.scopes, serverIds: row.serverIds, expiresAt: row.expiresAt?.toISOString() ?? null } } });
     return { credential: publicCredential(row), token };
   });
 }
